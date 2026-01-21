@@ -1,0 +1,15 @@
+{
+  "name": "pkce-mock-server",
+  "version": "1.0.0",
+  "description": "Mock OAuth 2.0 server with PKCE support for mobile app SSO testing",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "./run.sh"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "keywords": ["oauth", "pkce", "sso", "mock-server"],
+  "license": "MIT"
+}

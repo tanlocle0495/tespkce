@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PKCE Demo</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .section h2 {
+            margin-top: 0;
+            color: #007bff;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #555;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        textarea {
+            min-height: 80px;
+            resize: vertical;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button.secondary {
+            background: #6c757d;
+        }
+        button.secondary:hover {
+            background: #545b62;
+        }
+        button.success {
+            background: #28a745;
+        }
+        button.success:hover {
+            background: #1e7e34;
+        }
+        .output {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            padding: 15px;
+            border-radius: 4px;
+            word-break: break-all;
+            font-family: monospace;
+            font-size: 13px;
+        }
+        .highlight {
+            background: #fff3cd;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .flow-step {
+            display: flex;
+            align-items: flex-start;
+            margin-bottom: 15px;
+        }
+        .step-number {
+            background: #007bff;
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+            flex-shrink: 0;
+            font-weight: bold;
+        }
+        .step-content {
+            flex: 1;
+        }
+        .copy-btn {
+            background: #17a2b8;
+            padding: 5px 10px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .info-box {
+            background: #e7f3ff;
+            border-left: 4px solid #007bff;
+            padding: 15px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>PKCE (Proof Key for Code Exchange) Demo</h1>
+
+    <div class="section">
+        <h2>1. Cấu hình OAuth</h2>
+        <label>Authorization Endpoint:</label>
+        <input type="text" id="authEndpoint" value="http://localhost:3000/oauth/authorize" placeholder="https://your-auth-server.com/authorize">
+
+        <label>Token Endpoint:</label>
+        <input type="text" id="tokenEndpoint" value="http://localhost:3000/oauth/token" placeholder="https://your-auth-server.com/token">
+
+        <label>Client ID:</label>
+        <input type="text" id="clientId" value="my-test-client" placeholder="your-client-id">
+
+        <label>Redirect URI:</label>
+        <input type="text" id="redirectUri" value="http://localhost:3000/callback" placeholder="http://localhost:3000/callback">
+
+        <label>Scope:</label>
+        <input type="text" id="scope" value="openid profile email" placeholder="openid profile email">
+    </div>
+
+    <div class="section">
+        <h2>2. Generate PKCE Parameters</h2>
+        <button onclick="generatePKCE()">Generate PKCE</button>
+        <button class="secondary" onclick="clearAll()">Clear All</button>
+
+        <div style="margin-top: 20px;">
+            <label>Code Verifier (43-128 ký tự random, lưu lại để dùng ở bước token):</label>
+            <div style="display: flex; align-items: center;">
+                <input type="text" id="codeVerifier" readonly>
+                <button class="copy-btn" onclick="copyToClipboard('codeVerifier')">Copy</button>
+            </div>
+
+            <label>Code Challenge (SHA-256 hash của verifier, base64url encoded):</label>
+            <div style="display: flex; align-items: center;">
+                <input type="text" id="codeChallenge" readonly>
+                <button class="copy-btn" onclick="copyToClipboard('codeChallenge')">Copy</button>
+            </div>
+
+            <label>Code Challenge Method:</label>
+            <input type="text" id="codeChallengeMethod" value="S256" readonly>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>3. Authorization URL</h2>
+        <div class="info-box">
+            Mở URL này trong browser để bắt đầu OAuth flow. Sau khi user authorize, sẽ redirect về <code>redirect_uri</code> với <code>code</code> parameter.
+        </div>
+        <button onclick="generateAuthUrl()">Generate Auth URL</button>
+        <button class="success" onclick="openAuthUrl()">Open in Browser</button>
+
+        <label style="margin-top: 15px;">Authorization URL:</label>
+        <textarea id="authUrl" readonly></textarea>
+        <button class="copy-btn" onclick="copyToClipboard('authUrl')">Copy URL</button>
+    </div>
+
+    <div class="section">
+        <h2>4. Exchange Code for Token</h2>
+        <div class="info-box">
+            Sau khi nhận được <code>code</code> từ callback, nhập vào đây để tạo token request.
+        </div>
+
+        <label>Authorization Code (từ callback URL):</label>
+        <input type="text" id="authCode" placeholder="Paste authorization code here">
+
+        <button onclick="generateTokenRequest()">Generate Token Request</button>
+
+        <label style="margin-top: 15px;">Token Request (cURL):</label>
+        <textarea id="tokenRequest" readonly style="min-height: 150px;"></textarea>
+        <button class="copy-btn" onclick="copyToClipboard('tokenRequest')">Copy cURL</button>
+
+        <label style="margin-top: 15px;">Token Request Body (JSON):</label>
+        <textarea id="tokenRequestBody" readonly></textarea>
+        <button class="copy-btn" onclick="copyToClipboard('tokenRequestBody')">Copy JSON</button>
+    </div>
+
+    <div class="section" style="border-left: 4px solid #dc3545;">
+        <h2 style="color: #dc3545;">5. Logout</h2>
+        <div class="info-box" style="background: #fff5f5; border-left-color: #dc3545;">
+            Test SSO Logout flow. Mở URL logout trong browser để logout khỏi Auth0 SSO.
+        </div>
+
+        <label>Logout Endpoint:</label>
+        <input type="text" id="logoutEndpoint" value="http://localhost:3000/fxsso/logout" placeholder="https://sso.example.com/fxsso/logout">
+
+        <label>fxsso_webtoken (từ Login Post-Processing):</label>
+        <input type="text" id="fxssoWebtoken" placeholder="Token từ login response">
+
+        <label>which_auth:</label>
+        <input type="text" id="whichAuth" value="auth0" placeholder="auth0">
+
+        <label>redirect_uri (Optional - default: kcfxauth://callback):</label>
+        <input type="text" id="logoutRedirectUri" value="" placeholder="Leave empty for default">
+
+        <button style="background: #dc3545;" onclick="generateLogoutUrl()">Generate Logout URL</button>
+        <button style="background: #c82333;" onclick="openLogoutUrl()">Open Logout</button>
+
+        <label style="margin-top: 15px;">Logout URL:</label>
+        <textarea id="logoutUrl" readonly></textarea>
+        <button class="copy-btn" onclick="copyToClipboard('logoutUrl')">Copy URL</button>
+
+        <div class="info-box" style="margin-top: 15px;">
+            <strong>Callback Response:</strong><br>
+            <code>kcfxauth://callback?isLogout=true</code>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>PKCE Flow Diagram</h2>
+        <div class="flow-step">
+            <div class="step-number">1</div>
+            <div class="step-content">
+                <strong>Client tạo code_verifier</strong><br>
+                Random string 43-128 ký tự (A-Z, a-z, 0-9, -, ., _, ~)
+            </div>
+        </div>
+        <div class="flow-step">
+            <div class="step-number">2</div>
+            <div class="step-content">
+                <strong>Client tạo code_challenge</strong><br>
+                <code>code_challenge = BASE64URL(SHA256(code_verifier))</code>
+            </div>
+        </div>
+        <div class="flow-step">
+            <div class="step-number">3</div>
+            <div class="step-content">
+                <strong>Client redirect user đến Authorization Server</strong><br>
+                Gửi kèm <code>code_challenge</code> và <code>code_challenge_method=S256</code>
+            </div>
+        </div>
+        <div class="flow-step">
+            <div class="step-number">4</div>
+            <div class="step-content">
+                <strong>User authorize và nhận authorization code</strong><br>
+                Auth server redirect về <code>redirect_uri?code=xxx</code>
+            </div>
+        </div>
+        <div class="flow-step">
+            <div class="step-number">5</div>
+            <div class="step-content">
+                <strong>Client exchange code lấy token</strong><br>
+                Gửi <code>code</code> + <code>code_verifier</code> (không phải challenge!)
+            </div>
+        </div>
+        <div class="flow-step">
+            <div class="step-number">6</div>
+            <div class="step-content">
+                <strong>Auth server verify và trả về token</strong><br>
+                Server hash verifier và so sánh với challenge đã lưu
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Generate cryptographically secure random string
+        function generateRandomString(length) {
+            const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+            const randomValues = new Uint8Array(length);
+            crypto.getRandomValues(randomValues);
+            return Array.from(randomValues)
+                .map(v => charset[v % charset.length])
+                .join('');
+        }
+
+        // Base64 URL encode
+        function base64UrlEncode(arrayBuffer) {
+            const bytes = new Uint8Array(arrayBuffer);
+            let binary = '';
+            bytes.forEach(b => binary += String.fromCharCode(b));
+            return btoa(binary)
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=/g, '');
+        }
+
+        // Generate SHA-256 hash
+        async function sha256(plain) {
+            const encoder = new TextEncoder();
+            const data = encoder.encode(plain);
+            return await crypto.subtle.digest('SHA-256', data);
+        }
+
+        // Generate PKCE parameters
+        async function generatePKCE() {
+            const verifier = generateRandomString(128);
+            document.getElementById('codeVerifier').value = verifier;
+
+            const hashed = await sha256(verifier);
+            const challenge = base64UrlEncode(hashed);
+            document.getElementById('codeChallenge').value = challenge;
+
+            // Auto generate auth URL
+            generateAuthUrl();
+        }
+
+        // Generate state parameter
+        function generateState() {
+            return generateRandomString(32);
+        }
+
+        // Generate Authorization URL
+        function generateAuthUrl() {
+            const endpoint = document.getElementById('authEndpoint').value;
+            const clientId = document.getElementById('clientId').value;
+            const redirectUri = document.getElementById('redirectUri').value;
+            const scope = document.getElementById('scope').value;
+            const codeChallenge = document.getElementById('codeChallenge').value;
+            const codeChallengeMethod = document.getElementById('codeChallengeMethod').value;
+
+            if (!codeChallenge) {
+                alert('Vui lòng generate PKCE trước!');
+                return;
+            }
+
+            const state = generateState();
+
+            const params = new URLSearchParams({
+                response_type: 'code',
+                client_id: clientId,
+                redirect_uri: redirectUri,
+                scope: scope,
+                state: state,
+                code_challenge: codeChallenge,
+                code_challenge_method: codeChallengeMethod
+            });
+
+            const authUrl = `${endpoint}?${params.toString()}`;
+            document.getElementById('authUrl').value = authUrl;
+        }
+
+        // Open Auth URL in new tab
+        function openAuthUrl() {
+            const url = document.getElementById('authUrl').value;
+            if (url) {
+                window.open(url, '_blank');
+            } else {
+                alert('Vui lòng generate Auth URL trước!');
+            }
+        }
+
+        // Generate Token Request
+        function generateTokenRequest() {
+            const tokenEndpoint = document.getElementById('tokenEndpoint').value;
+            const clientId = document.getElementById('clientId').value;
+            const redirectUri = document.getElementById('redirectUri').value;
+            const codeVerifier = document.getElementById('codeVerifier').value;
+            const authCode = document.getElementById('authCode').value;
+
+            if (!authCode) {
+                alert('Vui lòng nhập Authorization Code!');
+                return;
+            }
+
+            if (!codeVerifier) {
+                alert('Code Verifier không được để trống! Bạn cần giữ nguyên code_verifier từ bước generate PKCE.');
+                return;
+            }
+
+            const body = {
+                grant_type: 'authorization_code',
+                client_id: clientId,
+                redirect_uri: redirectUri,
+                code: authCode,
+                code_verifier: codeVerifier
+            };
+
+            const curlCmd = `curl -X POST '${tokenEndpoint}' \\
+  -H 'Content-Type: application/x-www-form-urlencoded' \\
+  -d 'grant_type=authorization_code' \\
+  -d 'client_id=${clientId}' \\
+  -d 'redirect_uri=${encodeURIComponent(redirectUri)}' \\
+  -d 'code=${authCode}' \\
+  -d 'code_verifier=${codeVerifier}'`;
+
+            document.getElementById('tokenRequest').value = curlCmd;
+            document.getElementById('tokenRequestBody').value = JSON.stringify(body, null, 2);
+        }
+
+        // Copy to clipboard
+        function copyToClipboard(elementId) {
+            const element = document.getElementById(elementId);
+            element.select();
+            document.execCommand('copy');
+
+            // Visual feedback
+            const btn = event.target;
+            const originalText = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => btn.textContent = originalText, 1500);
+        }
+
+        // Clear all fields
+        function clearAll() {
+            document.getElementById('codeVerifier').value = '';
+            document.getElementById('codeChallenge').value = '';
+            document.getElementById('authUrl').value = '';
+            document.getElementById('authCode').value = '';
+            document.getElementById('tokenRequest').value = '';
+            document.getElementById('tokenRequestBody').value = '';
+            document.getElementById('logoutUrl').value = '';
+        }
+
+        // Generate Logout URL
+        function generateLogoutUrl() {
+            const endpoint = document.getElementById('logoutEndpoint').value;
+            const fxssoWebtoken = document.getElementById('fxssoWebtoken').value;
+            const whichAuth = document.getElementById('whichAuth').value;
+            const redirectUri = document.getElementById('logoutRedirectUri').value;
+
+            const params = new URLSearchParams({
+                fxsso_webtoken: fxssoWebtoken,
+                which_auth: whichAuth
+            });
+
+            // Only add redirect_uri if provided
+            if (redirectUri) {
+                params.append('redirect_uri', redirectUri);
+            }
+
+            const logoutUrl = `${endpoint}?${params.toString()}`;
+            document.getElementById('logoutUrl').value = logoutUrl;
+        }
+
+        // Open Logout URL in new tab
+        function openLogoutUrl() {
+            let url = document.getElementById('logoutUrl').value;
+            if (!url) {
+                generateLogoutUrl();
+                url = document.getElementById('logoutUrl').value;
+            }
+            if (url) {
+                window.open(url, '_blank');
+            }
+        }
+
+        // Check for authorization code in URL on page load
+        window.onload = function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const code = urlParams.get('code');
+            if (code) {
+                document.getElementById('authCode').value = code;
+                alert('Đã nhận được Authorization Code từ callback!');
+            }
+        };
+    </script>
+</body>
+</html>
